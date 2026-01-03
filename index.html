@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ViT: An Image is Worth 16x16 Words - Interactive Explainer</title>
+    
+    <!-- Tech Stack -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+    
+    <!-- MathJax Configuration (Must be before loading MathJax) -->
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']],
+                displayMath: [['$$', '$$'], ['\\[', '\\]']],
+                processEscapes: true
+            },
+            svg: {
+                fontCache: 'global'
+            }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Inter:wght@300;400;600;800&display=swap');
+        
+        body {
+            font-family: 'Lora', serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+        }
+        
+        h1, h2, h3, h4, .sans {
+            font-family: 'Inter', sans-serif;
+        }
+        
+        .canvas-container {
+            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.1);
+            border-radius: 12px;
+            overflow: hidden;
+            background: white;
+            transition: transform 0.2s;
+        }
+
+        .interactive-highlight {
+            background: linear-gradient(120deg, #e0c3fc 0%, #8ec5fc 100%);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: 600;
+            cursor: help;
+        }
+
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #4f46e5;
+            cursor: pointer;
+            margin-top: -8px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #e2e8f0;
+            border-radius: 2px;
+        }
+
+        .limitation-card {
+            transition: all 0.3s ease;
+        }
+        .limitation-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        .heat-cell {
+            transition: background-color 0.1s;
+        }
+    </style>
+</head>
+<body class="leading-relaxed text-slate-800">
+
+    <!-- SECTION 1: THE VISUAL HOOK -->
+    <header class="max-w-4xl mx-auto pt-20 pb-12 px-6 text-center">
+        <div class="inline-block mb-4 px-3 py-1 bg-indigo-100 text-indigo-800 rounded-full text-sm font-semibold sans tracking-wide">
+            ICLR 2021 PAPER RECONSTRUCTION
+        </div>
+        <h1 class="text-5xl md:text-6xl font-extrabold text-slate-900 mb-6 tracking-tight">
+            An Image is Worth <span class="text-indigo-600">16x16</span> Words
+        </h1>
+        <p class="text-xl text-slate-600 mb-8 max-w-2xl mx-auto">
+            Khám phá cách <span class="font-bold">Vision Transformer (ViT)</span> thay đổi hoàn toàn tư duy Thị giác máy tính bằng cách "cắt nhỏ" hình ảnh thành chuỗi các từ (tokens) thay vì dùng Convolution.
+        </p>
+        
+        <!-- Abstract Visual -->
+        <div class="flex justify-center gap-2 mb-8 animate-pulse">
+            <div class="w-8 h-8 bg-indigo-200 rounded"></div>
+            <div class="w-8 h-8 bg-indigo-400 rounded"></div>
+            <div class="w-8 h-8 bg-indigo-600 rounded"></div>
+            <div class="w-8 h-8 bg-indigo-800 rounded"></div>
+        </div>
+        
+        <div class="text-sm text-slate-500 sans">
+            Dựa trên paper của Dosovitskiy et al. (Google Brain)
+        </div>
+    </header>
+
+    <!-- SECTION 2: THE INTERACTIVE PLAYGROUND -->
+    <section class="max-w-6xl mx-auto px-4 mb-20">
+        <div class="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+            <div class="p-8 border-b border-slate-200 bg-slate-50">
+                <h2 class="text-2xl font-bold text-slate-800 mb-2">🕹️ The Patchifier Playground</h2>
+                <p class="text-slate-600">
+                    Kéo thanh trượt để xem cách ViT xử lý ảnh. ViT chia ảnh thành các mảnh (patches) cố định, trải phẳng chúng (flatten) và chiếu tuyến tính (linear projection) thành các Embedding Vectors.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-0">
+                <!-- Controls & Info -->
+                <div class="lg:col-span-4 p-8 bg-slate-50 border-r border-slate-200 flex flex-col justify-center">
+                    <div class="mb-8">
+                        <label class="block text-sm font-bold text-slate-700 mb-2 sans uppercase tracking-wider">Patch Size ($P$)</label>
+                        <input type="range" id="patchSlider" min="8" max="64" step="8" value="32" class="w-full">
+                        <div class="flex justify-between mt-2 text-sm font-mono text-indigo-600">
+                            <span>8px</span>
+                            <span id="patchValueDisplay" class="font-bold text-lg">32px</span>
+                            <span>64px</span>
+                        </div>
+                    </div>
+
+                    <div class="space-y-4 text-sm">
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+                            <span class="block text-xs text-slate-400 uppercase font-bold mb-1">Total Patches ($N$)</span>
+                            <span id="nValue" class="text-2xl font-bold text-slate-900 font-mono">49</span>
+                            <div class="text-xs text-slate-500 mt-1 math-tex">$$N = HW / P^2$$</div>
+                        </div>
+                        
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+                            <span class="block text-xs text-slate-400 uppercase font-bold mb-1">Flattened Vector Dim</span>
+                            <span id="dimValue" class="text-xl font-bold text-slate-900 font-mono">3072</span>
+                            <div class="text-xs text-slate-500 mt-1 math-tex">$$D = P^2 \times C$$</div>
+                        </div>
+                    </div>
+
+                    <div class="mt-8 p-4 bg-indigo-50 text-indigo-800 rounded-lg text-sm italic border border-indigo-100">
+                        <span class="font-bold">💡 Hướng dẫn:</span> Di chuột qua ảnh bên phải để xem quá trình "Flattening" của từng mảnh.
+                    </div>
+                </div>
+
+                <!-- Visualization Canvas -->
+                <div class="lg:col-span-8 p-8 bg-slate-100 flex flex-col items-center justify-center relative min-h-[500px]">
+                    <div class="flex gap-8 items-center flex-wrap justify-center">
+                        <!-- Main Image Canvas -->
+                        <div class="relative">
+                            <canvas id="mainCanvas" width="300" height="300" class="canvas-container cursor-crosshair"></canvas>
+                            <div class="absolute -bottom-6 left-0 w-full text-center text-xs font-mono text-slate-500">Original Image ($H \times W$)</div>
+                        </div>
+
+                        <!-- Arrow -->
+                        <div class="text-slate-400 text-4xl">➜</div>
+
+                        <!-- Patch Visualization -->
+                        <div class="flex flex-col gap-4">
+                            <div class="relative flex justify-center">
+                                <canvas id="patchCanvas" width="100" height="100" class="canvas-container border-2 border-indigo-500"></canvas>
+                                <div class="absolute -bottom-6 left-0 w-full text-center text-xs font-mono text-slate-500">Selected Patch</div>
+                            </div>
+                            
+                            <!-- Vector Viz -->
+                            <div class="relative mt-4">
+                                <canvas id="vectorCanvas" width="200" height="40" class="bg-white rounded shadow-sm border border-slate-300"></canvas>
+                                <div class="absolute -bottom-6 left-0 w-full text-center text-xs font-mono text-slate-500">Linear Embedding ($E$)</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div id="hoverInfo" class="absolute top-4 right-4 bg-white/90 backdrop-blur px-4 py-2 rounded shadow text-sm font-mono hidden">
+                        Patch Index: <span id="hoverIndex" class="font-bold text-indigo-600">0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- SECTION 3: ARCHITECTURE & VARIANTS -->
+    <section class="max-w-6xl mx-auto px-6 mb-20">
+        <h2 class="text-3xl font-bold mb-8 border-l-4 border-indigo-600 pl-4">3. Kiến Trúc & Cấu Hình (Architecture & Variants)</h2>
+        
+        <div class="grid lg:grid-cols-2 gap-12 mb-12">
+            <div>
+                <p class="mb-4 text-slate-700">
+                    ViT cố gắng giữ nguyên kiến trúc Transformer chuẩn (từ NLP). Mỗi patch được coi như một token, cộng thêm Positional Embedding để mô hình biết "mảnh này nằm ở đâu".
+                </p>
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 mb-6">
+                    <h3 class="font-bold text-sm text-slate-500 uppercase mb-3">Core Equations</h3>
+                    <div class="overflow-x-auto">
+                        <p class="mb-4 text-sm">
+                            <strong class="text-indigo-700">1. Patch Embedding:</strong>
+                            $$\mathbf{z}_0 = [\mathbf{x}_{\text{class}}; \mathbf{x}_p^1 \mathbf{E}; \dots; \mathbf{x}_p^N \mathbf{E}] + \mathbf{E}_{pos}$$
+                        </p>
+                        <p class="mb-4 text-sm">
+                            <strong class="text-indigo-700">2. Encoder Layer:</strong>
+                            $$\mathbf{z}'_\ell = \text{MSA}(\text{LN}(\mathbf{z}_{\ell-1})) + \mathbf{z}_{\ell-1}$$
+                        </p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="bg-white p-4 rounded-xl shadow-inner border border-slate-200 flex justify-center items-center">
+                <div class="mermaid">
+                    graph TD
+                    img[Input Image] --> patches[Flattened Patches]
+                    patches --> proj[Linear Projection]
+                    pos((Pos Embedding)) -.-> proj
+                    cls((Class Token)) -.-> proj
+                    proj --> encoder[Transformer Encoder x L]
+                    encoder --> head[MLP Head]
+                    head --> out[Prediction Class]
+                    
+                    style img fill:#e0e7ff,stroke:#4f46e5,stroke-width:2px
+                    style encoder fill:#f3e8ff,stroke:#9333ea,stroke-width:2px
+                    style head fill:#dcfce7,stroke:#16a34a,stroke-width:2px
+                </div>
+            </div>
+        </div>
+
+        <!-- Model Variants Table -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-50 px-6 py-4 border-b border-slate-200">
+                <h3 class="font-bold text-slate-800">Thông số các biến thể (Table 1 from Paper)</h3>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs text-slate-500 uppercase bg-slate-50">
+                        <tr>
+                            <th class="px-6 py-3">Model</th>
+                            <th class="px-6 py-3">Layers</th>
+                            <th class="px-6 py-3">Hidden Size ($D$)</th>
+                            <th class="px-6 py-3">MLP Size</th>
+                            <th class="px-6 py-3">Heads</th>
+                            <th class="px-6 py-3">Parameters</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr class="border-b">
+                            <td class="px-6 py-4 font-medium text-slate-900">ViT-Base</td>
+                            <td class="px-6 py-4">12</td>
+                            <td class="px-6 py-4">768</td>
+                            <td class="px-6 py-4">3072</td>
+                            <td class="px-6 py-4">12</td>
+                            <td class="px-6 py-4">86M</td>
+                        </tr>
+                        <tr class="border-b bg-indigo-50/30">
+                            <td class="px-6 py-4 font-medium text-slate-900">ViT-Large</td>
+                            <td class="px-6 py-4">24</td>
+                            <td class="px-6 py-4">1024</td>
+                            <td class="px-6 py-4">4096</td>
+                            <td class="px-6 py-4">16</td>
+                            <td class="px-6 py-4">307M</td>
+                        </tr>
+                        <tr class="bg-indigo-100/30">
+                            <td class="px-6 py-4 font-medium text-indigo-700">ViT-Huge</td>
+                            <td class="px-6 py-4">32</td>
+                            <td class="px-6 py-4">1280</td>
+                            <td class="px-6 py-4">5120</td>
+                            <td class="px-6 py-4">16</td>
+                            <td class="px-6 py-4">632M</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- NEW SECTION: INSPECTING VIT -->
+    <section class="max-w-6xl mx-auto px-6 mb-20">
+        <h2 class="text-3xl font-bold mb-8 border-l-4 border-indigo-600 pl-4">4. Soi bên trong Model (Inspecting ViT)</h2>
+        <p class="mb-8 text-slate-700">
+            Paper cung cấp những phân tích sâu sắc về cách ViT học. Dưới đây là 2 thí nghiệm nổi tiếng nhất được mô phỏng lại.
+        </p>
+
+        <div class="grid lg:grid-cols-2 gap-8">
+            <!-- Position Embedding Viz -->
+            <div class="bg-white p-6 rounded-2xl shadow-lg border border-slate-100 flex flex-col items-center">
+                <h3 class="font-bold text-lg mb-4 text-slate-800 self-start">A. Position Embedding Similarity (Fig. 7)</h3>
+                <p class="text-sm text-slate-600 mb-6 self-start">
+                    ViT không được dạy về cấu trúc 2D của ảnh (hàng/cột). Nó tự học điều đó! <br>
+                    <span class="font-bold text-indigo-600">Thử tương tác:</span> Di chuột vào các ô bên dưới. Màu sáng lên cho thấy các patch đó có "Embedding" tương đồng với patch bạn đang chọn.
+                </p>
+                
+                <div id="posGrid" class="grid grid-cols-7 gap-1 p-2 bg-slate-900 rounded-lg shadow-inner cursor-crosshair mb-2 w-fit">
+                    <!-- Grid generated by JS -->
+                </div>
+                <p class="text-xs text-center text-slate-500 italic mt-2">Mô phỏng lại cosine similarity của Position Embeddings.</p>
+            </div>
+
+            <!-- Attention Distance Chart -->
+            <div class="bg-white p-6 rounded-2xl shadow-lg border border-slate-100">
+                <h3 class="font-bold text-lg mb-4 text-slate-800">B. Mean Attention Distance (Fig. 7 Right)</h3>
+                <p class="text-sm text-slate-600 mb-4">
+                    Biểu đồ này chứng minh sức mạnh của Self-Attention: Ngay từ các lớp thấp (Layer 0-5), ViT đã có khả năng nhìn toàn cục ảnh (Global), trong khi CNN bị giới hạn bởi Receptive Field nhỏ.
+                </p>
+                <div class="h-64">
+                    <canvas id="attnDistChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- SECTION 5: HARD EVIDENCE & BENCHMARKS -->
+    <section class="max-w-6xl mx-auto px-6 mb-20">
+        <h2 class="text-3xl font-bold mb-8 border-l-4 border-indigo-600 pl-4">5. Kết Quả Thực Nghiệm & Benchmarks</h2>
+        
+        <div class="grid lg:grid-cols-2 gap-12 mb-12">
+            <!-- Chart: Data Scaling -->
+            <div>
+                <h3 class="font-bold text-lg mb-4 text-slate-800">Scaling Dataset Size (Fig. 3)</h3>
+                <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                    <canvas id="performanceChart" height="250"></canvas>
+                </div>
+                <p class="mt-4 text-sm text-slate-600">
+                    <span class="text-indigo-600 font-bold">Insight:</span> ViT chỉ vượt ResNet khi pre-train trên tập dữ liệu khổng lồ (JFT-300M).
+                </p>
+            </div>
+
+            <!-- Table: Detailed Benchmarks -->
+            <div>
+                <h3 class="font-bold text-lg mb-4 text-slate-800">SOTA Comparison (Table 2)</h3>
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden text-sm">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left">
+                            <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                                <tr>
+                                    <th class="px-4 py-3">Dataset</th>
+                                    <th class="px-4 py-3">ViT-H/14</th>
+                                    <th class="px-4 py-3">ViT-L/16</th>
+                                    <th class="px-4 py-3">BiT-L (ResNet)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-4 py-3 font-medium">ImageNet</td>
+                                    <td class="px-4 py-3 text-green-600 font-bold">88.55%</td>
+                                    <td class="px-4 py-3">87.76%</td>
+                                    <td class="px-4 py-3">87.54%</td>
+                                </tr>
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-4 py-3 font-medium">CIFAR-100</td>
+                                    <td class="px-4 py-3 text-green-600 font-bold">94.55%</td>
+                                    <td class="px-4 py-3">93.90%</td>
+                                    <td class="px-4 py-3">93.51%</td>
+                                </tr>
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-4 py-3 font-medium">VTAB (19 tasks)</td>
+                                    <td class="px-4 py-3 text-green-600 font-bold">77.63%</td>
+                                    <td class="px-4 py-3">76.28%</td>
+                                    <td class="px-4 py-3">76.29%</td>
+                                </tr>
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-4 py-3 font-medium">Oxford Pets</td>
+                                    <td class="px-4 py-3 text-green-600 font-bold">97.56%</td>
+                                    <td class="px-4 py-3">97.32%</td>
+                                    <td class="px-4 py-3">96.62%</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="mt-4 p-3 bg-yellow-50 text-yellow-800 text-xs rounded border border-yellow-100">
+                    *Tất cả các model được Pre-train trên JFT-300M. ViT-H/14 tốn ít tài nguyên huấn luyện hơn đáng kể so với Noisy Student EfficientNet-L2.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- SECTION 6: LIMITATIONS -->
+    <section class="max-w-5xl mx-auto px-6 mb-20 bg-slate-50 py-12 rounded-3xl border border-slate-200">
+        <h2 class="text-3xl font-bold mb-2 border-l-4 border-red-500 pl-4 text-slate-800">6. Phân Tích Hạn Chế & Rủi Ro (Critical Analysis)</h2>
+        <p class="mb-8 text-slate-600 pl-5">
+            Dù đạt kết quả SOTA, ViT không phải là "viên đạn bạc" cho mọi vấn đề. Dưới đây là những điểm yếu cốt tử.
+        </p>
+
+        <div class="grid md:grid-cols-2 gap-6">
+            <!-- Limitation 1: Inductive Bias -->
+            <div class="limitation-card bg-white p-6 rounded-xl border border-red-100">
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-8 h-8 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold">1</div>
+                    <h3 class="font-bold text-lg text-slate-800">Thiếu "Inductive Bias"</h3>
+                </div>
+                <p class="text-sm text-slate-600 mb-3">
+                    CNN có sẵn <strong>Locality</strong> và <strong>Translation Equivariance</strong>. ViT phải tự học các quy tắc này.
+                </p>
+                <div class="bg-red-50 p-3 rounded text-sm text-red-800 font-medium">
+                    Hậu quả: Dễ bị Overfitting nặng nếu dữ liệu huấn luyện không đủ lớn.
+                </div>
+            </div>
+
+            <!-- Limitation 2: Data Hunger -->
+            <div class="limitation-card bg-white p-6 rounded-xl border border-orange-100">
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-8 h-8 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center font-bold">2</div>
+                    <h3 class="font-bold text-lg text-slate-800">Cơn khát dữ liệu (Data Hunger)</h3>
+                </div>
+                <p class="text-sm text-slate-600 mb-3">
+                    Để đánh bại ResNet, ViT cần <strong>JFT-300M</strong>. Nếu chỉ dùng ImageNet (1M ảnh), ViT thua ResNet.
+                </p>
+            </div>
+
+            <!-- Limitation 3: Resolution -->
+            <div class="limitation-card bg-white p-6 rounded-xl border border-yellow-100">
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-8 h-8 rounded-full bg-yellow-100 text-yellow-600 flex items-center justify-center font-bold">3</div>
+                    <h3 class="font-bold text-lg text-slate-800">Vấn đề độ phân giải</h3>
+                </div>
+                <p class="text-sm text-slate-600 mb-3">
+                    Khi đổi độ phân giải ảnh, phải dùng <strong>2D Interpolation</strong> thủ công để sửa lại Positional Embeddings.
+                </p>
+            </div>
+
+            <!-- Limitation 4: Compute Cost -->
+            <div class="limitation-card bg-white p-6 rounded-xl border border-blue-100">
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold">4</div>
+                    <h3 class="font-bold text-lg text-slate-800">Chi phí tính toán $O(N^2)$</h3>
+                </div>
+                <p class="text-sm text-slate-600 mb-3">
+                    Độ phức tạp tính toán tăng bình phương theo số patch. Rất khó xử lý ảnh phân giải cực cao.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="bg-slate-900 text-white py-16">
+        <div class="max-w-4xl mx-auto px-6 text-center">
+            <h2 class="text-2xl font-bold mb-4 font-sans text-indigo-400">Tổng kết</h2>
+            <p class="text-slate-400 max-w-lg mx-auto mb-8">
+                "ViT không đánh bại CNN bằng sự tinh vi trong thiết kế, mà bằng khả năng mở rộng (Scalability) tuyệt đối khi được cung cấp đủ dữ liệu."
+            </p>
+        </div>
+    </footer>
+
+    <!-- LOGIC SCRIPT -->
+    <script>
+        // --- CONFIGURATION ---
+        const CHART_COLORS = {
+            vit: '#4f46e5', // Indigo
+            resnet: '#94a3b8' // Slate 400
+        };
+
+        // --- MERMAID INIT ---
+        mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+
+        // --- SECTION 2: CANVAS PLAYGROUND LOGIC ---
+        const mainCanvas = document.getElementById('mainCanvas');
+        const patchCanvas = document.getElementById('patchCanvas');
+        const vectorCanvas = document.getElementById('vectorCanvas');
+        const ctxMain = mainCanvas.getContext('2d');
+        const ctxPatch = patchCanvas.getContext('2d');
+        const ctxVector = vectorCanvas.getContext('2d');
+        const slider = document.getElementById('patchSlider');
+        const displayVal = document.getElementById('patchValueDisplay');
+        const nValueDisplay = document.getElementById('nValue');
+        const dimValueDisplay = document.getElementById('dimValue');
+        const hoverInfo = document.getElementById('hoverInfo');
+        const hoverIndex = document.getElementById('hoverIndex');
+
+        const img = new Image();
+        img.src = 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg/402px-Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg';
+        
+        let patchSize = 32;
+        const imgSize = 300;
+        const channels = 3;
+
+        img.onload = () => {
+            draw();
+        };
+
+        function updateMetrics() {
+            const numPatchesRow = Math.floor(imgSize / patchSize);
+            const totalPatches = numPatchesRow * numPatchesRow;
+            const vectorDim = patchSize * patchSize * channels;
+            displayVal.textContent = `${patchSize}px`;
+            nValueDisplay.textContent = totalPatches;
+            dimValueDisplay.textContent = vectorDim;
+        }
+
+        function drawGrid() {
+            ctxMain.strokeStyle = 'rgba(79, 70, 229, 0.4)';
+            ctxMain.lineWidth = 1;
+            for (let x = 0; x <= imgSize; x += patchSize) {
+                ctxMain.beginPath();
+                ctxMain.moveTo(x, 0);
+                ctxMain.lineTo(x, imgSize);
+                ctxMain.stroke();
+            }
+            for (let y = 0; y <= imgSize; y += patchSize) {
+                ctxMain.beginPath();
+                ctxMain.moveTo(0, y);
+                ctxMain.lineTo(imgSize, y);
+                ctxMain.stroke();
+            }
+        }
+
+        function drawHighlight(col, row) {
+            const x = col * patchSize;
+            const y = row * patchSize;
+            ctxMain.fillStyle = 'rgba(79, 70, 229, 0.2)';
+            ctxMain.fillRect(x, y, patchSize, patchSize);
+            ctxMain.strokeStyle = '#4f46e5';
+            ctxMain.lineWidth = 2;
+            ctxMain.strokeRect(x, y, patchSize, patchSize);
+
+            ctxPatch.clearRect(0, 0, 100, 100);
+            ctxPatch.drawImage(img, 
+                x * (img.naturalWidth / imgSize), y * (img.naturalHeight / imgSize), 
+                patchSize * (img.naturalWidth / imgSize), patchSize * (img.naturalHeight / imgSize), 
+                0, 0, 100, 100
+            );
+
+            ctxVector.clearRect(0, 0, 200, 40);
+            const bars = 40;
+            const barWidth = 200 / bars;
+            for (let i = 0; i < bars; i++) {
+                const intensity = Math.abs(Math.sin(i + x + y) * 255);
+                ctxVector.fillStyle = `rgb(${intensity}, ${100}, ${255 - intensity})`;
+                ctxVector.fillRect(i * barWidth, 0, barWidth, 40);
+            }
+        }
+
+        function draw() {
+            ctxMain.clearRect(0, 0, imgSize, imgSize);
+            ctxMain.drawImage(img, 0, 0, imgSize, imgSize);
+            drawGrid();
+            updateMetrics();
+        }
+
+        slider.addEventListener('input', (e) => {
+            patchSize = parseInt(e.target.value);
+            draw();
+        });
+
+        mainCanvas.addEventListener('mousemove', (e) => {
+            const rect = mainCanvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            const col = Math.floor(mouseX / patchSize);
+            const row = Math.floor(mouseY / patchSize);
+            const numPatchesRow = Math.floor(imgSize / patchSize);
+            if (col < numPatchesRow && row < numPatchesRow) {
+                draw();
+                drawHighlight(col, row);
+                const index = row * numPatchesRow + col;
+                hoverIndex.textContent = index;
+                hoverInfo.style.display = 'block';
+            }
+        });
+
+        mainCanvas.addEventListener('mouseleave', () => {
+            draw();
+            hoverInfo.style.display = 'none';
+        });
+
+
+        // --- SECTION 4: POS EMBEDDING VIZ LOGIC ---
+        const posGrid = document.getElementById('posGrid');
+        const gridSize = 7; // 7x7 grid like Fig 7 center
+        let cells = [];
+
+        function initPosGrid() {
+            for (let i = 0; i < gridSize * gridSize; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'w-8 h-8 rounded bg-indigo-900 border border-indigo-800 heat-cell';
+                cell.dataset.index = i;
+                cell.addEventListener('mouseenter', () => highlightPos(i));
+                posGrid.appendChild(cell);
+                cells.push(cell);
+            }
+        }
+
+        function highlightPos(centerIdx) {
+            const centerRow = Math.floor(centerIdx / gridSize);
+            const centerCol = centerIdx % gridSize;
+
+            cells.forEach((cell, idx) => {
+                const row = Math.floor(idx / gridSize);
+                const col = idx % gridSize;
+
+                // Simulate similarity logic: High if same row OR same col OR close euclidean
+                let sim = 0;
+
+                // 1. Euclidean Proximity
+                const dist = Math.sqrt(Math.pow(row - centerRow, 2) + Math.pow(col - centerCol, 2));
+                const proximity = Math.max(0, 1 - dist / 4);
+
+                // 2. Row/Col Alignment (Structure)
+                let alignment = 0;
+                if (row === centerRow || col === centerCol) alignment = 0.6;
+                if (row === centerRow && col === centerCol) alignment = 1.0;
+
+                // Combine
+                sim = (proximity * 0.4) + (alignment * 0.6);
+
+                // Map to color (Blue -> Yellow)
+                // Low sim: Indigo-900, High sim: Yellow-400
+                if (sim < 0.2) cell.style.backgroundColor = '#312e81'; // Indigo 900
+                else if (sim < 0.5) cell.style.backgroundColor = '#4f46e5'; // Indigo 600
+                else if (sim < 0.8) cell.style.backgroundColor = '#facc15'; // Yellow 400
+                else cell.style.backgroundColor = '#fef08a'; // Yellow 200
+            });
+        }
+
+        initPosGrid();
+        // Default highlight center
+        highlightPos(24);
+
+
+        // --- CHARTS LOGIC ---
+        
+        // 1. Performance Chart (Fig 3)
+        new Chart(document.getElementById('performanceChart').getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: ['ImageNet-1k (1.3M)', 'ImageNet-21k (14M)', 'JFT-300M (300M)'],
+                datasets: [
+                    {
+                        label: 'ViT-Huge (Ours)',
+                        data: [77.91, 85.13, 88.55],
+                        borderColor: CHART_COLORS.vit,
+                        backgroundColor: CHART_COLORS.vit,
+                        borderWidth: 3,
+                        tension: 0.1,
+                        pointRadius: 6
+                    },
+                    {
+                        label: 'ResNet (BiT-L)',
+                        data: [79.0, 84.5, 87.54],
+                        borderColor: CHART_COLORS.resnet,
+                        backgroundColor: CHART_COLORS.resnet,
+                        borderWidth: 3,
+                        borderDash: [5, 5],
+                        tension: 0.1,
+                        pointRadius: 6
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom'
+                    }
+                },
+                scales: {
+                    y: {
+                        title: {
+                            display: true,
+                            text: 'Top-1 Accuracy (%)'
+                        },
+                        min: 60,
+                        max: 95
+                    },
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Pre-training Dataset Size'
+                        }
+                    }
+                }
+            }
+        });
+
+        // 2. Attention Distance Chart (Fig 7 Right)
+        new Chart(document.getElementById('attnDistChart').getContext('2d'), {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Attention Heads',
+                    // Simulated data points representing "Mean attention distance" vs "Network Depth"
+                    data: [
+                        {x: 0, y: 10}, {x: 0, y: 80}, {x: 0, y: 90},
+                        {x: 4, y: 20}, {x: 4, y: 95}, {x: 4, y: 100},
+                        {x: 10, y: 60}, {x: 10, y: 110},
+                        {x: 16, y: 100}, {x: 16, y: 120},
+                        {x: 20, y: 110}, {x: 20, y: 125},
+                        {x: 24, y: 130}, {x: 30, y: 135} // Extended for larger depth perception
+                    ],
+                    backgroundColor: 'rgba(79, 70, 229, 0.5)', // Indigo
+                    pointRadius: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return `Depth ${context.parsed.x}: Dist ${context.parsed.y}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        type: 'linear',
+                        position: 'bottom',
+                        title: {
+                            display: true,
+                            text: 'Network Depth (Layer)'
+                        },
+                        min: 0,
+                        max: 32 // Extended for ViT-Huge
+                    },
+                    y: {
+                        title: {
+                            display: true,
+                            text: 'Mean Attention Distance (Pixels)'
+                        },
+                        min: 0,
+                        max: 140
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>
